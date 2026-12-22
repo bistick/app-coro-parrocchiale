@@ -22,6 +22,8 @@ import java.io.ByteArrayOutputStream
 import java.io.InputStream
 import java.io.OutputStream
 import java.net.HttpURLConnection
+import java.net.InetSocketAddress
+import java.net.ServerSocket
 import java.net.Socket
 import java.net.URI
 import java.util.Base64
@@ -247,6 +249,24 @@ class LocalKaraokeServerTest {
             server.stop()
         }
         assertFalse(server.isRunning.value)
+        }
+    }
+
+    @Test
+    fun localServer_fallsBackToNextFreePortWhenPreferredPortIsInUse() = runBlocking {
+        ServerSocket().use { blocker ->
+            blocker.reuseAddress = false
+            blocker.bind(InetSocketAddress("127.0.0.1", 0))
+            val occupiedPort = blocker.localPort
+            val server = LocalKaraokeServer(host = "127.0.0.1")
+            try {
+                val boundPort = server.start(port = occupiedPort, sessionToken = "FALLBK").getOrThrow()
+                assertTrue(boundPort > 0)
+                assertTrue(boundPort != occupiedPort)
+                assertEquals(200, httpGet(boundPort, "/api/health").first)
+            } finally {
+                server.stop()
+            }
         }
     }
 }

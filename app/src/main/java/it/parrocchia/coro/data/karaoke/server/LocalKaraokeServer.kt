@@ -25,6 +25,7 @@ import java.io.BufferedInputStream
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
 import java.io.OutputStream
+import java.net.BindException
 import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.Socket
@@ -78,10 +79,7 @@ class LocalKaraokeServer(
                 stopInternal()
                 this@LocalKaraokeServer.sessionToken = sessionToken.trim().uppercase()
 
-                val sock = ServerSocket().apply {
-                    reuseAddress = true
-                    bind(InetSocketAddress(host, port), 50)
-                }
+                val sock = bindServerSocket(port)
                 val boundPort = sock.localPort
                 val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
                 serverSocket = sock
@@ -467,7 +465,29 @@ class LocalKaraokeServer(
         }
     }
 
+    private fun bindServerSocket(preferredPort: Int): ServerSocket {
+        if (preferredPort <= 0) {
+            return openBoundSocket(0)
+        }
+        for (candidate in preferredPort..(preferredPort + PORT_FALLBACK_RANGE)) {
+            if (candidate > 65535) break
+            try {
+                return openBoundSocket(candidate)
+            } catch (_: BindException) {
+                // Porta già in uso: prova la successiva
+            }
+        }
+        return openBoundSocket(0)
+    }
+
+    private fun openBoundSocket(port: Int): ServerSocket =
+        ServerSocket().apply {
+            reuseAddress = true
+            bind(InetSocketAddress(host, port), 50)
+        }
+
     companion object {
+        private const val PORT_FALLBACK_RANGE = 15
         private const val WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
         private const val HTTP_HEADER_TIMEOUT_MS = 5_000
         private const val MAX_WS_PAYLOAD_BYTES = 128 * 1024L

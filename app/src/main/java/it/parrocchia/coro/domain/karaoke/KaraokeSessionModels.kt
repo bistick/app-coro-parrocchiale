@@ -27,6 +27,6 @@ data class KaraokeServerUiState(
     val errorMessage: String? = null
 ) {
     companion object {
-        const val DEFAULT_PORT = 8765
+        const val DEFAULT_PORT = 8845
     }
 }

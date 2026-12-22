@@ -590,53 +590,43 @@ private fun LiveTopHeader(
                     }
                 }
 
-                Surface(
-                    onClick = onOpenKaraoke,
-                    color = when {
-                        karaokeState.isRunning && karaokeState.isBlackout -> CoroColors.GoldDim
-                        karaokeState.isRunning -> CoroColors.PlayedMuted
-                        else -> CoroColors.SurfaceElevated
-                    },
-                    border = BorderStroke(
-                        1.dp,
-                        when {
-                            karaokeState.isRunning && karaokeState.isBlackout -> CoroColors.Gold
-                            karaokeState.isRunning -> CoroColors.PlayedAccent
-                            else -> CoroColors.Border
-                        }
-                    ),
-                    shape = RoundedCornerShape(10.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp)
-                    ) {
+                if (!karaokeState.isRunning) {
+                    IconButton(onClick = onOpenKaraoke) {
                         Icon(
                             imageVector = Icons.Default.Wifi,
                             contentDescription = "Karaoke Live",
-                            tint = when {
-                                karaokeState.isRunning && karaokeState.isBlackout -> CoroColors.Gold
-                                karaokeState.isRunning -> CoroColors.PlayedAccent
-                                else -> CoroColors.TextSecondary
-                            },
-                            modifier = Modifier.size(16.dp)
+                            tint = CoroColors.TextSecondary
                         )
-                        Text(
-                            text = when {
-                                !karaokeState.isRunning -> "Karaoke"
-                                karaokeState.isBlackout -> "Osc. · ${karaokeState.connectedCount}"
-                                else -> "${karaokeState.connectedCount}"
-                            },
-                            style = MaterialTheme.typography.labelLarge,
-                            color = when {
-                                karaokeState.isRunning && karaokeState.isBlackout -> CoroColors.Gold
-                                karaokeState.isRunning -> CoroColors.PlayedAccent
-                                else -> CoroColors.TextPrimary
-                            },
-                            maxLines = 1,
-                            softWrap = false
-                        )
+                    }
+                } else {
+                    Surface(
+                        onClick = onOpenKaraoke,
+                        color = if (karaokeState.isBlackout) CoroColors.GoldDim else CoroColors.PlayedMuted,
+                        border = BorderStroke(
+                            1.dp,
+                            if (karaokeState.isBlackout) CoroColors.Gold else CoroColors.PlayedAccent
+                        ),
+                        shape = RoundedCornerShape(10.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Wifi,
+                                contentDescription = "Karaoke Live",
+                                tint = if (karaokeState.isBlackout) CoroColors.Gold else CoroColors.PlayedAccent,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = "${karaokeState.connectedCount}",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = if (karaokeState.isBlackout) CoroColors.Gold else CoroColors.PlayedAccent,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
                     }
                 }
 
