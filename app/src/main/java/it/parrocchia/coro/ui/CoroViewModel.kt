@@ -11,9 +11,15 @@ import it.parrocchia.coro.audio.PlaybackState
 import it.parrocchia.coro.data.db.MassPlanWithPhases
 import it.parrocchia.coro.data.db.PlannedTrackWithSong
 import it.parrocchia.coro.data.db.SongEntity
+import it.parrocchia.coro.data.db.SongLyricsEntity
+import it.parrocchia.coro.data.karaoke.KaraokeSessionCoordinator
+import it.parrocchia.coro.data.karaoke.LyricsResolver
+import it.parrocchia.coro.data.karaoke.server.KaraokeServerService
 import it.parrocchia.coro.data.mixer.rode.RodeMixerController
 import it.parrocchia.coro.data.prefs.AppSettings
 import it.parrocchia.coro.data.repository.CoroRepository
+import it.parrocchia.coro.domain.karaoke.KaraokeServerUiState
+import it.parrocchia.coro.domain.karaoke.OnlineLyricsCandidate
 import it.parrocchia.coro.domain.mixer.RodeAutomationConfig
 import it.parrocchia.coro.domain.mixer.RodeMixerState
 import it.parrocchia.coro.domain.model.AppThemeMode
@@ -27,6 +33,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -34,7 +41,9 @@ class CoroViewModel(
     private val repository: CoroRepository,
     val playbackController: PlaybackController,
     private val rodeMixerController: RodeMixerController? = null,
-    private val audioOutputRouter: AudioOutputRouter? = playbackController.audioOutputRouter
+    private val audioOutputRouter: AudioOutputRouter? = playbackController.audioOutputRouter,
+    private val karaokeCoordinator: KaraokeSessionCoordinator? = null,
+    private val lyricsResolver: LyricsResolver? = null
 ) : ViewModel() {
 
     val activeMassPlan: StateFlow<MassPlanWithPhases?> = repository.activeMassPlan
@@ -58,6 +67,17 @@ class CoroViewModel(
     val audioOutputStatus: StateFlow<AudioOutputStatus> =
         audioOutputRouter?.status ?: fallbackAudioOutputStatus.asStateFlow()
 
+    private val fallbackKaraokeState = MutableStateFlow(KaraokeServerUiState())
+    val karaokeState: StateFlow<KaraokeServerUiState> =
+        karaokeCoordinator?.uiState ?: fallbackKaraokeState.asStateFlow()
+
+    private val fallbackSongLyricsMap = MutableStateFlow<Map<Long, SongLyricsEntity>>(emptyMap())
+    val songLyricsMap: StateFlow<Map<Long, SongLyricsEntity>> =
+        lyricsResolver?.allSongLyrics
+            ?.map { list -> list.associateBy { it.songId } }
+            ?.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
+            ?: fallbackSongLyricsMap.asStateFlow()
+
     private val _isScanning = MutableStateFlow(false)
     val isScanning: StateFlow<Boolean> = _isScanning.asStateFlow()
 
@@ -67,6 +87,11 @@ class CoroViewModel(
     private var autoSelectedMusicChannelInSession = false
 
     init {
+        if (karaokeCoordinator != null) {
+            KaraokeServerService.registerStopCallback {
+                setKaraokeServerEnabled(false)
+            }
+        }
         viewModelScope.launch {
             repository.ensureInitialized()
         }
@@ -435,6 +460,93 @@ class CoroViewModel(
         rodeMixerController?.clearError()
     }
 
+    // --- Karaoke Live & Testi ---
+    fun setKaraokeServerEnabled(enabled: Boolean) {
+        val coordinator = karaokeCoordinator ?: return
+        viewModelScope.launch {
+            if (enabled) {
+                coordinator.startServer().onSuccess { port ->
+                    postToast("Server Karaoke attivo sulla porta $port")
+                }.onFailure { err ->
+                    postToast(err.message ?: "Errore avvio server Karaoke")
+                }
+            } else {
+                coordinator.stopServer()
+                postToast("Server Karaoke fermato")
+            }
+        }
+    }
+
+    fun setKaraokeBlackout(enabled: Boolean) {
+        val coordinator = karaokeCoordinator ?: return
+        viewModelScope.launch {
+            coordinator.toggleBlackout(enabled)
+        }
+    }
+
+    fun regenerateKaraokeToken() {
+        val coordinator = karaokeCoordinator ?: return
+        viewModelScope.launch {
+            coordinator.regenerateSessionToken()
+            postToast("Nuovo codice QR generato")
+        }
+    }
+
+    fun setKaraokeClientAllowed(clientId: String, allowed: Boolean) {
+        val coordinator = karaokeCoordinator ?: return
+        viewModelScope.launch {
+            coordinator.setClientAllowed(clientId, allowed)
+        }
+    }
+
+    fun removeKaraokeClient(clientId: String) {
+        val coordinator = karaokeCoordinator ?: return
+        viewModelScope.launch {
+            coordinator.removeClient(clientId)
+        }
+    }
+
+    suspend fun searchOnlineLyrics(song: SongEntity, query: String? = null): Result<List<OnlineLyricsCandidate>> {
+        val resolver = lyricsResolver
+            ?: return Result.failure(IllegalStateException("Ricerca testi non disponibile"))
+        return resolver.searchOnline(song, query)
+    }
+
+    fun applyOnlineLyrics(songId: Long, candidate: OnlineLyricsCandidate) {
+        val resolver = lyricsResolver ?: return
+        viewModelScope.launch {
+            resolver.applyOnlineCandidate(songId, candidate)
+            karaokeCoordinator?.refreshSongLyricsIfActive(songId)
+            postToast("Testo salvato: ${candidate.trackName}")
+        }
+    }
+
+    fun saveManualLyrics(songId: Long, rawText: String, offsetMs: Long) {
+        val resolver = lyricsResolver ?: return
+        viewModelScope.launch {
+            val doc = resolver.saveManualLyrics(songId, rawText, offsetMs)
+            karaokeCoordinator?.refreshSongLyricsIfActive(songId)
+            postToast(if (doc.hasLyrics) "Testo salvato (${doc.mode.shortLabel})" else "Testo rimosso")
+        }
+    }
+
+    fun updateLyricsOffset(songId: Long, offsetMs: Long) {
+        val resolver = lyricsResolver ?: return
+        viewModelScope.launch {
+            resolver.updateOffset(songId, offsetMs)
+            karaokeCoordinator?.refreshSongLyricsIfActive(songId)
+        }
+    }
+
+    fun clearSongLyrics(songId: Long) {
+        val resolver = lyricsResolver ?: return
+        viewModelScope.launch {
+            resolver.clearLyrics(songId)
+            karaokeCoordinator?.refreshSongLyricsIfActive(songId)
+            postToast("Testo rimosso")
+        }
+    }
+
     class Factory(private val container: AppContainer) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
@@ -442,7 +554,9 @@ class CoroViewModel(
                 repository = container.repository,
                 playbackController = container.playbackController,
                 rodeMixerController = container.rodeMixerController,
-                audioOutputRouter = container.audioOutputRouter
+                audioOutputRouter = container.audioOutputRouter,
+                karaokeCoordinator = container.karaokeCoordinator,
+                lyricsResolver = container.lyricsResolver
             ) as T
         }
     }

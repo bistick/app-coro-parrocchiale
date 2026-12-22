@@ -169,3 +169,35 @@ data class MassPlanWithPhases(
     val enabledPhases: List<PhaseWithTracks>
         get() = orderedPhases.filter { it.phase.isEnabled }
 }
+
+@Entity(
+    tableName = "song_lyrics",
+    foreignKeys = [
+        ForeignKey(
+            entity = SongEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["songId"],
+            onDelete = ForeignKey.CASCADE
+        )
+    ]
+)
+data class SongLyricsEntity(
+    @PrimaryKey val songId: Long,
+    val mode: String,
+    val source: String,
+    val rawContent: String,
+    val normalizedJson: String,
+    val offsetMs: Long = 0L,
+    val sourceFileUri: String? = null,
+    val updatedAtMs: Long = System.currentTimeMillis()
+)
+
+@Entity(tableName = "karaoke_clients")
+data class KaraokeClientEntity(
+    @PrimaryKey val clientId: String,
+    val displayName: String,
+    val section: String? = null,
+    val tokenHash: String,
+    val isAllowed: Boolean = true,
+    val lastSeenAtMs: Long = System.currentTimeMillis()
+)

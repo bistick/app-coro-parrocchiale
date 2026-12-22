@@ -259,4 +259,42 @@ interface CoroDao {
             mixerConfigJson = mixerConfigJson
         )
     }
+
+    // --- Song Lyrics (Karaoke) ---
+    @Query("SELECT * FROM song_lyrics WHERE songId = :songId LIMIT 1")
+    fun observeSongLyrics(songId: Long): Flow<SongLyricsEntity?>
+
+    @Query("SELECT * FROM song_lyrics")
+    fun observeAllSongLyrics(): Flow<List<SongLyricsEntity>>
+
+    @Query("SELECT * FROM song_lyrics WHERE songId = :songId LIMIT 1")
+    suspend fun getSongLyrics(songId: Long): SongLyricsEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertSongLyrics(lyrics: SongLyricsEntity)
+
+    @Query("UPDATE song_lyrics SET offsetMs = :offsetMs, updatedAtMs = :updatedAtMs WHERE songId = :songId")
+    suspend fun updateSongLyricsOffset(songId: Long, offsetMs: Long, updatedAtMs: Long = System.currentTimeMillis())
+
+    @Query("DELETE FROM song_lyrics WHERE songId = :songId")
+    suspend fun deleteSongLyrics(songId: Long)
+
+    // --- Karaoke Clients ---
+    @Query("SELECT * FROM karaoke_clients ORDER BY lastSeenAtMs DESC")
+    fun observeKaraokeClients(): Flow<List<KaraokeClientEntity>>
+
+    @Query("SELECT * FROM karaoke_clients ORDER BY lastSeenAtMs DESC")
+    suspend fun getKaraokeClientsOnce(): List<KaraokeClientEntity>
+
+    @Query("SELECT * FROM karaoke_clients WHERE clientId = :clientId LIMIT 1")
+    suspend fun getKaraokeClientById(clientId: String): KaraokeClientEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertKaraokeClient(client: KaraokeClientEntity)
+
+    @Query("UPDATE karaoke_clients SET isAllowed = :allowed WHERE clientId = :clientId")
+    suspend fun setKaraokeClientAllowed(clientId: String, allowed: Boolean)
+
+    @Query("DELETE FROM karaoke_clients WHERE clientId = :clientId")
+    suspend fun deleteKaraokeClient(clientId: String)
 }

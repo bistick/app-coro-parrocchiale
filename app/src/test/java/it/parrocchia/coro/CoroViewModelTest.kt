@@ -240,12 +240,18 @@ class CoroViewModelTest {
         val container = mockk<AppContainer>()
         val mixerController = mockk<it.parrocchia.coro.data.mixer.rode.RodeMixerController>(relaxed = true)
         val audioRouter = mockk<it.parrocchia.coro.audio.AudioOutputRouter>(relaxed = true)
+        val karaokeCoordinator = mockk<it.parrocchia.coro.data.karaoke.KaraokeSessionCoordinator>(relaxed = true)
+        val lyricsResolver = mockk<it.parrocchia.coro.data.karaoke.LyricsResolver>(relaxed = true)
         every { container.repository } returns repository
         every { container.playbackController } returns playbackController
         every { container.rodeMixerController } returns mixerController
         every { container.audioOutputRouter } returns audioRouter
+        every { container.karaokeCoordinator } returns karaokeCoordinator
+        every { container.lyricsResolver } returns lyricsResolver
         every { mixerController.state } returns MutableStateFlow(it.parrocchia.coro.domain.mixer.RodeMixerState())
         every { audioRouter.status } returns MutableStateFlow(it.parrocchia.coro.domain.model.AudioOutputStatus())
+        every { karaokeCoordinator.uiState } returns MutableStateFlow(it.parrocchia.coro.domain.karaoke.KaraokeServerUiState())
+        every { lyricsResolver.allSongLyrics } returns MutableStateFlow(emptyList())
 
         val created = CoroViewModel.Factory(container).create(CoroViewModel::class.java)
         assertNotNull(created)
@@ -337,5 +343,69 @@ class CoroViewModelTest {
         coVerify { repository.setThemeMode(it.parrocchia.coro.domain.model.AppThemeMode.LIGHT) }
         vm.setAudioOutputRoute(it.parrocchia.coro.domain.model.AudioOutputRoute.USB)
         vm.refreshAudioOutputDevices()
+        // Karaoke no-op safety when coordinator/resolver omitted
+        vm.setKaraokeServerEnabled(true)
+        vm.setKaraokeBlackout(true)
+        vm.regenerateKaraokeToken()
+        vm.setKaraokeClientAllowed("c1", false)
+        vm.removeKaraokeClient("c1")
+        vm.applyOnlineLyrics(1L, it.parrocchia.coro.domain.karaoke.OnlineLyricsCandidate(1L, "T", "A"))
+        vm.saveManualLyrics(1L, "Testo", 0L)
+        vm.updateLyricsOffset(1L, 100L)
+        vm.clearSongLyrics(1L)
+    }
+
+    @Test
+    fun karaokeAndLyricsActions_delegateToCoordinatorAndResolver() = runTest {
+        val karaokeCoordinator = mockk<it.parrocchia.coro.data.karaoke.KaraokeSessionCoordinator>(relaxed = true)
+        val lyricsResolver = mockk<it.parrocchia.coro.data.karaoke.LyricsResolver>(relaxed = true)
+        every { karaokeCoordinator.uiState } returns MutableStateFlow(it.parrocchia.coro.domain.karaoke.KaraokeServerUiState())
+        every { lyricsResolver.allSongLyrics } returns MutableStateFlow(emptyList())
+        coEvery { karaokeCoordinator.startServer(any()) } returns Result.success(8765)
+        coEvery { lyricsResolver.saveManualLyrics(any(), any(), any()) } returns it.parrocchia.coro.domain.karaoke.LyricsDocument(
+            mode = it.parrocchia.coro.domain.karaoke.LyricsMode.STATIC,
+            source = it.parrocchia.coro.domain.karaoke.LyricsSource.MANUAL,
+            lines = listOf(it.parrocchia.coro.domain.karaoke.LyricsLine(text = "Riga"))
+        )
+        val candidate = it.parrocchia.coro.domain.karaoke.OnlineLyricsCandidate(
+            id = 1L,
+            trackName = "Alleluia",
+            artistName = "Coro",
+            syncedLyrics = "[00:01.00]Alleluia"
+        )
+        val song = SongEntity(id = 1L, uri = "u", title = "Alleluia", fileName = "a.mid", format = "MIDI")
+        coEvery { lyricsResolver.searchOnline(song, "Alleluia") } returns Result.success(listOf(candidate))
+
+        val kVm = CoroViewModel(
+            repository = repository,
+            playbackController = playbackController,
+            karaokeCoordinator = karaokeCoordinator,
+            lyricsResolver = lyricsResolver
+        )
+
+        kVm.setKaraokeServerEnabled(true)
+        coVerify { karaokeCoordinator.startServer(any()) }
+        kVm.setKaraokeServerEnabled(false)
+        coVerify { karaokeCoordinator.stopServer() }
+        kVm.setKaraokeBlackout(true)
+        coVerify { karaokeCoordinator.toggleBlackout(true) }
+        kVm.regenerateKaraokeToken()
+        coVerify { karaokeCoordinator.regenerateSessionToken() }
+        kVm.setKaraokeClientAllowed("c1", false)
+        coVerify { karaokeCoordinator.setClientAllowed("c1", false) }
+        kVm.removeKaraokeClient("c1")
+        coVerify { karaokeCoordinator.removeClient("c1") }
+
+        assertTrue(kVm.searchOnlineLyrics(song, "Alleluia").isSuccess)
+        kVm.applyOnlineLyrics(1L, candidate)
+        coVerify { lyricsResolver.applyOnlineCandidate(1L, candidate) }
+        kVm.saveManualLyrics(1L, "Riga", 100L)
+        coVerify { lyricsResolver.saveManualLyrics(1L, "Riga", 100L) }
+        kVm.updateLyricsOffset(1L, -200L)
+        coVerify { lyricsResolver.updateOffset(1L, -200L) }
+        kVm.clearSongLyrics(1L)
+        coVerify { lyricsResolver.clearLyrics(1L) }
+
+        assertTrue(vm.searchOnlineLyrics(song, null).isFailure)
     }
 }

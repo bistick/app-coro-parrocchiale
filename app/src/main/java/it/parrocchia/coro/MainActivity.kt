@@ -178,6 +178,8 @@ private fun CoroRootApp(
     val toastMessage by viewModel.toastMessage.collectAsStateWithLifecycle()
     val rodeMixerState by viewModel.rodeMixerState.collectAsStateWithLifecycle()
     val audioOutputStatus by viewModel.audioOutputStatus.collectAsStateWithLifecycle()
+    val karaokeState by viewModel.karaokeState.collectAsStateWithLifecycle()
+    val songLyricsMap by viewModel.songLyricsMap.collectAsStateWithLifecycle()
 
     LaunchedEffect(toastMessage) {
         val msg = toastMessage ?: return@LaunchedEffect
@@ -232,6 +234,12 @@ private fun CoroRootApp(
                         isMixerConnected = rodeMixerState.isConnected,
                         availableMixerFaders = rodeMixerState.assignedFaders,
                         automationConfig = settings.rodeAutomationConfig,
+                        songLyricsMap = songLyricsMap,
+                        onSearchOnlineLyrics = viewModel::searchOnlineLyrics,
+                        onApplyOnlineLyrics = viewModel::applyOnlineLyrics,
+                        onSaveManualLyrics = viewModel::saveManualLyrics,
+                        onUpdateLyricsOffset = viewModel::updateLyricsOffset,
+                        onClearLyrics = viewModel::clearSongLyrics,
                         onOpenSettings = { navController.navigate(Routes.SETTINGS) },
                         onEnterLiveMode = {
                             viewModel.playbackController.stopPreviewIfActive()
@@ -253,6 +261,12 @@ private fun CoroRootApp(
                         onDismissError = viewModel::dismissPlaybackError,
                         onOpenMixer = { navController.navigate(Routes.MIXER) },
                         isMixerConnected = rodeMixerState.isConnected,
+                        karaokeState = karaokeState,
+                        onToggleKaraokeServer = viewModel::setKaraokeServerEnabled,
+                        onToggleKaraokeBlackout = viewModel::setKaraokeBlackout,
+                        onRegenerateKaraokeToken = viewModel::regenerateKaraokeToken,
+                        onSetKaraokeClientAllowed = viewModel::setKaraokeClientAllowed,
+                        onRemoveKaraokeClient = viewModel::removeKaraokeClient,
                         onExitLiveMode = { navController.popBackStack() }
                     )
                 }
@@ -294,7 +308,13 @@ private fun CoroRootApp(
                         },
                         onBack = { navController.popBackStack() },
                         availableMixerFaders = rodeMixerState.assignedFaders,
-                        automationConfig = settings.rodeAutomationConfig
+                        automationConfig = settings.rodeAutomationConfig,
+                        songLyricsMap = songLyricsMap,
+                        onSearchOnlineLyrics = viewModel::searchOnlineLyrics,
+                        onApplyOnlineLyrics = viewModel::applyOnlineLyrics,
+                        onSaveManualLyrics = viewModel::saveManualLyrics,
+                        onUpdateLyricsOffset = viewModel::updateLyricsOffset,
+                        onClearLyrics = viewModel::clearSongLyrics
                     )
                 }
 

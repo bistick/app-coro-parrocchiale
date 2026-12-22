@@ -81,7 +81,9 @@ import androidx.documentfile.provider.DocumentFile
 import it.parrocchia.coro.audio.PlaybackController
 import it.parrocchia.coro.audio.PlaybackState
 import it.parrocchia.coro.data.db.SongEntity
+import it.parrocchia.coro.data.db.SongLyricsEntity
 import it.parrocchia.coro.data.prefs.AppSettings
+import it.parrocchia.coro.domain.karaoke.OnlineLyricsCandidate
 import it.parrocchia.coro.domain.mixer.RodeAutomationConfig
 import it.parrocchia.coro.domain.mixer.RodeMixerPresetCodec
 import it.parrocchia.coro.domain.mixer.RodeVirtualFader
@@ -105,7 +107,13 @@ fun LibraryScreen(
     onSaveSongDefaults: (SongEntity, TrackSettings) -> Unit,
     onBack: () -> Unit,
     availableMixerFaders: List<RodeVirtualFader> = emptyList(),
-    automationConfig: RodeAutomationConfig = RodeAutomationConfig()
+    automationConfig: RodeAutomationConfig = RodeAutomationConfig(),
+    songLyricsMap: Map<Long, SongLyricsEntity> = emptyMap(),
+    onSearchOnlineLyrics: (suspend (SongEntity, String?) -> Result<List<OnlineLyricsCandidate>>)? = null,
+    onApplyOnlineLyrics: ((Long, OnlineLyricsCandidate) -> Unit)? = null,
+    onSaveManualLyrics: ((Long, String, Long) -> Unit)? = null,
+    onUpdateLyricsOffset: ((Long, Long) -> Unit)? = null,
+    onClearLyrics: ((Long) -> Unit)? = null
 ) {
     val context = LocalContext.current
     var query by rememberSaveable { mutableStateOf("") }
@@ -410,7 +418,13 @@ fun LibraryScreen(
             },
             onDismiss = { editingSongId = null },
             availableMixerFaders = availableMixerFaders,
-            automationConfig = automationConfig
+            automationConfig = automationConfig,
+            lyricsEntity = songLyricsMap[song.id],
+            onSearchOnlineLyrics = onSearchOnlineLyrics,
+            onApplyOnlineLyrics = onApplyOnlineLyrics,
+            onSaveManualLyrics = onSaveManualLyrics,
+            onUpdateLyricsOffset = onUpdateLyricsOffset,
+            onClearLyrics = onClearLyrics
         )
     }
 }
