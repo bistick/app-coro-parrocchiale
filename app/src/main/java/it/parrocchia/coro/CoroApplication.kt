@@ -4,6 +4,10 @@ import android.app.Application
 import it.parrocchia.coro.audio.AudioOutputRouter
 import it.parrocchia.coro.audio.PlaybackController
 import it.parrocchia.coro.data.db.CoroDatabase
+import it.parrocchia.coro.data.karaoke.KaraokeSessionCoordinator
+import it.parrocchia.coro.data.karaoke.LyricsResolver
+import it.parrocchia.coro.data.karaoke.server.KaraokeServerService
+import it.parrocchia.coro.data.karaoke.server.LocalKaraokeServer
 import it.parrocchia.coro.data.library.LibraryScanner
 import it.parrocchia.coro.data.library.SoundFontManager
 import it.parrocchia.coro.data.mixer.rode.AndroidUsbRodeHidTransport
@@ -45,5 +49,28 @@ class AppContainer(application: Application) {
         repository = repository,
         mixerController = mixerController,
         audioOutputRouter = audioOutputRouter
+    )
+    val lyricsResolver: LyricsResolver = LyricsResolver(
+        context = application,
+        dao = database.coroDao()
+    )
+    val karaokeTransport: LocalKaraokeServer = LocalKaraokeServer(
+        context = application
+    )
+    val karaokeCoordinator: KaraokeSessionCoordinator = KaraokeSessionCoordinator(
+        dao = database.coroDao(),
+        lyricsResolver = lyricsResolver,
+        transport = karaokeTransport,
+        playbackStateFlow = playbackController.state,
+        activeMassPlanFlow = repository.activeMassPlan,
+        onStartService = { connected, blackout, joinUrl ->
+            KaraokeServerService.start(application, connected, blackout, joinUrl)
+        },
+        onUpdateService = { connected, blackout, joinUrl ->
+            KaraokeServerService.update(application, connected, blackout, joinUrl)
+        },
+        onStopService = {
+            KaraokeServerService.stop(application)
+        }
     )
 }

@@ -1,0 +1,18 @@
+{
+  "name": "Coro · Testi Live",
+  "short_name": "Coro Live",
+  "description": "Testi e karaoke sincronizzati in diretta per il coro parrocchiale",
+  "start_url": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#090B10",
+  "theme_color": "#090B10",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

@@ -17,11 +17,15 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Flag
+import androidx.compose.material.icons.filled.Lyrics
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.RestartAlt
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -30,9 +34,11 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -42,6 +48,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -54,6 +61,12 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import it.parrocchia.coro.audio.PlaybackController
 import it.parrocchia.coro.audio.PlaybackState
 import it.parrocchia.coro.data.db.SongEntity
+import it.parrocchia.coro.data.db.SongLyricsEntity
+import it.parrocchia.coro.data.karaoke.LyricsResolver
+import it.parrocchia.coro.domain.karaoke.LyricsDocumentCodec
+import it.parrocchia.coro.domain.karaoke.LyricsMode
+import it.parrocchia.coro.domain.karaoke.LyricsSource
+import it.parrocchia.coro.domain.karaoke.OnlineLyricsCandidate
 import it.parrocchia.coro.domain.mixer.RodeAutomationConfig
 import it.parrocchia.coro.domain.mixer.RodeInputVolumeChannel
 import it.parrocchia.coro.domain.mixer.RodeMixerPreset
@@ -63,6 +76,8 @@ import it.parrocchia.coro.domain.model.AudioFormat
 import it.parrocchia.coro.domain.model.TrackSettings
 import it.parrocchia.coro.ui.theme.CoroColors
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
+import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -80,7 +95,13 @@ fun TrackSettingsSheet(
     onSave: (settings: TrackSettings, saveAsDefault: Boolean) -> Unit,
     onDismiss: () -> Unit,
     availableMixerFaders: List<RodeVirtualFader> = emptyList(),
-    automationConfig: RodeAutomationConfig = RodeAutomationConfig()
+    automationConfig: RodeAutomationConfig = RodeAutomationConfig(),
+    lyricsEntity: SongLyricsEntity? = null,
+    onSearchOnlineLyrics: (suspend (SongEntity, String?) -> Result<List<OnlineLyricsCandidate>>)? = null,
+    onApplyOnlineLyrics: ((Long, OnlineLyricsCandidate) -> Unit)? = null,
+    onSaveManualLyrics: ((Long, String, Long) -> Unit)? = null,
+    onUpdateLyricsOffset: ((Long, Long) -> Unit)? = null,
+    onClearLyrics: ((Long) -> Unit)? = null
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
@@ -396,6 +417,19 @@ fun TrackSettingsSheet(
                 )
             }
 
+            if (onSearchOnlineLyrics != null || onSaveManualLyrics != null || lyricsEntity != null) {
+                HorizontalDivider(color = CoroColors.Border)
+                LyricsSettingsSection(
+                    song = song,
+                    lyricsEntity = lyricsEntity,
+                    onSearchOnlineLyrics = onSearchOnlineLyrics,
+                    onApplyOnlineLyrics = onApplyOnlineLyrics,
+                    onSaveManualLyrics = onSaveManualLyrics,
+                    onUpdateLyricsOffset = onUpdateLyricsOffset,
+                    onClearLyrics = onClearLyrics
+                )
+            }
+
             if (showSaveAsDefaultToggle) {
                 Row(
                     modifier = Modifier
@@ -663,5 +697,286 @@ private fun TrackPreviewBox(
                 overflow = TextOverflow.Ellipsis
             )
         }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun LyricsSettingsSection(
+    song: SongEntity,
+    lyricsEntity: SongLyricsEntity?,
+    onSearchOnlineLyrics: (suspend (SongEntity, String?) -> Result<List<OnlineLyricsCandidate>>)?,
+    onApplyOnlineLyrics: ((Long, OnlineLyricsCandidate) -> Unit)?,
+    onSaveManualLyrics: ((Long, String, Long) -> Unit)?,
+    onUpdateLyricsOffset: ((Long, Long) -> Unit)?,
+    onClearLyrics: ((Long) -> Unit)?
+) {
+    val scope = rememberCoroutineScope()
+    val decodedDoc = remember(lyricsEntity?.normalizedJson) {
+        LyricsDocumentCodec.decode(lyricsEntity?.normalizedJson)
+    }
+    val mode = decodedDoc?.mode ?: LyricsMode.fromCode(lyricsEntity?.mode)
+    val source = LyricsSource.fromCode(lyricsEntity?.source)
+
+    var showEditorDialog by rememberSaveable(song.id) { mutableStateOf(false) }
+    var showSearchDialog by rememberSaveable(song.id) { mutableStateOf(false) }
+    var searchQuery by rememberSaveable(song.id) { mutableStateOf(song.title) }
+    var isSearching by remember { mutableStateOf(false) }
+    var searchError by remember { mutableStateOf<String?>(null) }
+    var searchResults by remember { mutableStateOf<List<OnlineLyricsCandidate>>(emptyList()) }
+    var offsetMs by remember(song.id, lyricsEntity?.offsetMs) {
+        mutableLongStateOf(lyricsEntity?.offsetMs ?: 0L)
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        SheetSectionHeader(
+            title = "Testo / Karaoke",
+            subtitle = if (mode != LyricsMode.NONE) source.displayLabel else "Nessun testo associato",
+            valueText = mode.shortLabel
+        )
+
+        val preview = remember(decodedDoc) { decodedDoc?.previewText(maxLines = 3).orEmpty() }
+        if (preview.isNotBlank()) {
+            Text(
+                text = preview,
+                style = MaterialTheme.typography.bodyMedium,
+                color = CoroColors.TextSecondary,
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(CoroColors.SurfaceElevated)
+                    .padding(10.dp)
+            )
+        }
+
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            if (onSearchOnlineLyrics != null && onApplyOnlineLyrics != null) {
+                StepOutlinedButton(
+                    label = "Cerca online (LRCLIB)",
+                    onClick = {
+                        searchError = null
+                        searchResults = emptyList()
+                        showSearchDialog = true
+                    }
+                )
+            }
+            if (onSaveManualLyrics != null) {
+                StepOutlinedButton(
+                    label = if (mode == LyricsMode.NONE) "Incolla testo" else "Modifica testo",
+                    onClick = { showEditorDialog = true }
+                )
+            }
+            if (onClearLyrics != null && mode != LyricsMode.NONE) {
+                StepOutlinedButton(
+                    label = "Rimuovi",
+                    onClick = { onClearLyrics(song.id) }
+                )
+            }
+        }
+
+        if (mode == LyricsMode.SYLLABLE || mode == LyricsMode.LINE) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = "Anticipo / Ritardo testo",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = CoroColors.TextSecondary
+                )
+                Text(
+                    text = String.format(Locale.ITALIAN, "%+.1f s", offsetMs / 1000f),
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = CoroColors.Gold
+                )
+            }
+            Slider(
+                value = offsetMs.toFloat(),
+                onValueChange = { raw ->
+                    offsetMs = ((raw / 100f).roundToInt() * 100L).coerceIn(
+                        LyricsResolver.MIN_OFFSET_MS,
+                        LyricsResolver.MAX_OFFSET_MS
+                    )
+                },
+                onValueChangeFinished = {
+                    onUpdateLyricsOffset?.invoke(song.id, offsetMs)
+                },
+                valueRange = LyricsResolver.MIN_OFFSET_MS.toFloat()..LyricsResolver.MAX_OFFSET_MS.toFloat()
+            )
+            if (offsetMs != 0L) {
+                OutlinedButton(
+                    onClick = {
+                        offsetMs = 0L
+                        onUpdateLyricsOffset?.invoke(song.id, 0L)
+                    },
+                    contentPadding = StepButtonPadding
+                ) {
+                    Icon(Icons.Default.RestartAlt, contentDescription = null)
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Azzera anticipo (0,0 s)")
+                }
+            }
+        }
+    }
+
+    if (showEditorDialog && onSaveManualLyrics != null) {
+        var draftText by remember(song.id, lyricsEntity?.rawContent, decodedDoc) {
+            mutableStateOf(
+                lyricsEntity?.rawContent?.takeIf { it.isNotBlank() }
+                    ?: decodedDoc?.lines?.joinToString("\n") { it.text }.orEmpty()
+            )
+        }
+        AlertDialog(
+            onDismissRequest = { showEditorDialog = false },
+            containerColor = CoroColors.Surface,
+            title = {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(Icons.Default.Lyrics, contentDescription = null, tint = CoroColors.Gold)
+                    Text("Testo / LRC del brano")
+                }
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Incolla testo semplice oppure righe sincronizzate in formato LRC ([mm:ss.xx]Testo).",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = CoroColors.TextSecondary
+                    )
+                    OutlinedTextField(
+                        value = draftText,
+                        onValueChange = { draftText = it },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 160.dp, max = 280.dp),
+                        placeholder = { Text("Scrivi o incolla il testo qui…") }
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onSaveManualLyrics(song.id, draftText, offsetMs)
+                        showEditorDialog = false
+                    }
+                ) {
+                    Text("Salva testo")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showEditorDialog = false }) {
+                    Text("Annulla")
+                }
+            }
+        )
+    }
+
+    if (showSearchDialog && onSearchOnlineLyrics != null && onApplyOnlineLyrics != null) {
+        AlertDialog(
+            onDismissRequest = { showSearchDialog = false },
+            containerColor = CoroColors.Surface,
+            title = { Text("Cerca testo online (LRCLIB)") },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    OutlinedTextField(
+                        value = searchQuery,
+                        onValueChange = { searchQuery = it },
+                        label = { Text("Titolo o artista") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Button(
+                        onClick = {
+                            scope.launch {
+                                isSearching = true
+                                searchError = null
+                                val res = onSearchOnlineLyrics(song, searchQuery)
+                                res.onSuccess { list ->
+                                    searchResults = list
+                                    if (list.isEmpty()) {
+                                        searchError = "Nessun testo trovato per \"$searchQuery\"."
+                                    }
+                                }.onFailure { err ->
+                                    searchError = err.message ?: "Errore di connessione a LRCLIB."
+                                }
+                                isSearching = false
+                            }
+                        },
+                        enabled = !isSearching && searchQuery.isNotBlank(),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        if (isSearching) {
+                            CircularProgressIndicator(strokeWidth = 2.dp)
+                        } else {
+                            Icon(Icons.Default.Search, contentDescription = null)
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Cerca")
+                        }
+                    }
+
+                    searchError?.let {
+                        Text(
+                            text = it,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = CoroColors.StopRedFill
+                        )
+                    }
+
+                    searchResults.take(8).forEach { candidate ->
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(CoroColors.SurfaceElevated)
+                                .padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                text = "${candidate.trackName} — ${candidate.artistName}",
+                                style = MaterialTheme.typography.bodyLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            val meta = if (candidate.hasSyncedLyrics) "Sincronizzato (LRC)" else "Solo testo statico"
+                            Text(
+                                text = meta,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = if (candidate.hasSyncedLyrics) CoroColors.PlayedAccent else CoroColors.TextSecondary
+                            )
+                            OutlinedButton(
+                                onClick = {
+                                    onApplyOnlineLyrics(song.id, candidate)
+                                    showSearchDialog = false
+                                },
+                                contentPadding = StepButtonPadding
+                            ) {
+                                Text("Usa questo testo")
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showSearchDialog = false }) {
+                    Text("Chiudi")
+                }
+            }
+        )
     }
 }

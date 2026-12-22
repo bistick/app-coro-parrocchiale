@@ -53,6 +53,7 @@ import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
@@ -103,6 +104,7 @@ import it.parrocchia.coro.audio.PlaybackStatus
 import it.parrocchia.coro.data.db.MassPlanWithPhases
 import it.parrocchia.coro.data.db.PlannedTrackWithSong
 import it.parrocchia.coro.data.prefs.AppSettings
+import it.parrocchia.coro.domain.karaoke.KaraokeServerUiState
 import it.parrocchia.coro.domain.mixer.RodeMixerPresetCodec
 import it.parrocchia.coro.domain.model.TrackSettings
 import it.parrocchia.coro.ui.components.HoldToConfirmSurface
@@ -132,10 +134,17 @@ fun LiveExecutionScreen(
     onDismissError: () -> Unit,
     onExitLiveMode: () -> Unit,
     onOpenMixer: () -> Unit = {},
-    isMixerConnected: Boolean = false
+    isMixerConnected: Boolean = false,
+    karaokeState: KaraokeServerUiState = KaraokeServerUiState(),
+    onToggleKaraokeServer: (Boolean) -> Unit = {},
+    onToggleKaraokeBlackout: (Boolean) -> Unit = {},
+    onRegenerateKaraokeToken: () -> Unit = {},
+    onSetKaraokeClientAllowed: (String, Boolean) -> Unit = { _, _ -> },
+    onRemoveKaraokeClient: (String) -> Unit = {}
 ) {
     val context = LocalContext.current
     var exitHintVisible by rememberSaveable { mutableStateOf(false) }
+    var showKaraokeSheet by rememberSaveable { mutableStateOf(false) }
     val focusRequester = remember { FocusRequester() }
 
     // Stato playback mantenuto come State<PlaybackState> per non ricomporre l'intera schermata
@@ -310,6 +319,8 @@ fun LiveExecutionScreen(
                 hasPlayedAny = hasPlayedAny,
                 isMixerConnected = isMixerConnected,
                 onOpenMixer = onOpenMixer,
+                karaokeState = karaokeState,
+                onOpenKaraoke = { showKaraokeSheet = true },
                 onResetPlayed = { massPlan?.plan?.id?.let(onResetPlayedFlags) },
                 onExitLiveMode = onExitLiveMode
             )
@@ -477,6 +488,18 @@ fun LiveExecutionScreen(
             }
         }
     }
+
+    if (showKaraokeSheet) {
+        KaraokeControlSheet(
+            state = karaokeState,
+            onToggleServer = onToggleKaraokeServer,
+            onToggleBlackout = onToggleKaraokeBlackout,
+            onRegenerateToken = onRegenerateKaraokeToken,
+            onSetClientAllowed = onSetKaraokeClientAllowed,
+            onRemoveClient = onRemoveKaraokeClient,
+            onDismiss = { showKaraokeSheet = false }
+        )
+    }
 }
 
 @Composable
@@ -489,6 +512,8 @@ private fun LiveTopHeader(
     hasPlayedAny: Boolean,
     isMixerConnected: Boolean,
     onOpenMixer: () -> Unit,
+    karaokeState: KaraokeServerUiState,
+    onOpenKaraoke: () -> Unit,
     onResetPlayed: () -> Unit,
     onExitLiveMode: () -> Unit
 ) {
@@ -562,6 +587,56 @@ private fun LiveTopHeader(
                         ) {
                             Icon(Icons.Default.Replay, contentDescription = null, modifier = Modifier.size(18.dp))
                         }
+                    }
+                }
+
+                Surface(
+                    onClick = onOpenKaraoke,
+                    color = when {
+                        karaokeState.isRunning && karaokeState.isBlackout -> CoroColors.GoldDim
+                        karaokeState.isRunning -> CoroColors.PlayedMuted
+                        else -> CoroColors.SurfaceElevated
+                    },
+                    border = BorderStroke(
+                        1.dp,
+                        when {
+                            karaokeState.isRunning && karaokeState.isBlackout -> CoroColors.Gold
+                            karaokeState.isRunning -> CoroColors.PlayedAccent
+                            else -> CoroColors.Border
+                        }
+                    ),
+                    shape = RoundedCornerShape(10.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Wifi,
+                            contentDescription = "Karaoke Live",
+                            tint = when {
+                                karaokeState.isRunning && karaokeState.isBlackout -> CoroColors.Gold
+                                karaokeState.isRunning -> CoroColors.PlayedAccent
+                                else -> CoroColors.TextSecondary
+                            },
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = when {
+                                !karaokeState.isRunning -> "Karaoke"
+                                karaokeState.isBlackout -> "Osc. · ${karaokeState.connectedCount}"
+                                else -> "${karaokeState.connectedCount}"
+                            },
+                            style = MaterialTheme.typography.labelLarge,
+                            color = when {
+                                karaokeState.isRunning && karaokeState.isBlackout -> CoroColors.Gold
+                                karaokeState.isRunning -> CoroColors.PlayedAccent
+                                else -> CoroColors.TextPrimary
+                            },
+                            maxLines = 1,
+                            softWrap = false
+                        )
                     }
                 }
 

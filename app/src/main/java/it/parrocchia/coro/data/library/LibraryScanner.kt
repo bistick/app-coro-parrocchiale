@@ -7,6 +7,11 @@ import androidx.documentfile.provider.DocumentFile
 import it.parrocchia.coro.audio.midi.NativeMidiSynth
 import it.parrocchia.coro.data.db.CoroDao
 import it.parrocchia.coro.data.db.SongEntity
+import it.parrocchia.coro.data.db.SongLyricsEntity
+import it.parrocchia.coro.data.karaoke.LrcLyricsParser
+import it.parrocchia.coro.data.karaoke.MidiKarLyricsParser
+import it.parrocchia.coro.domain.karaoke.LyricsDocumentCodec
+import it.parrocchia.coro.domain.karaoke.LyricsSource
 import it.parrocchia.coro.domain.model.AudioFormat
 import it.parrocchia.coro.domain.model.TrackSettings
 import kotlinx.coroutines.Dispatchers
@@ -86,6 +91,8 @@ class LibraryScanner(
             .associateBy { it.uri }
 
         val discoveredUris = mutableSetOf<String>()
+        val sidecarLrcByKey = mutableMapOf<Pair<String, String>, DocumentFile>()
+        val sidecarTxtByKey = mutableMapOf<Pair<String, String>, DocumentFile>()
         var added = 0
         var updated = 0
 
@@ -99,6 +106,16 @@ class LibraryScanner(
                     val nextPath = if (relativePath.isBlank()) name else "$relativePath/$name"
                     traverse(child, nextPath)
                 } else if (child.isFile) {
+                    val ext = name.substringAfterLast('.', "").lowercase()
+                    if (ext == "lrc" || ext == "txt") {
+                        val baseKey = relativePath.lowercase() to AudioFormat.stripExtension(name).lowercase()
+                        if (ext == "lrc") {
+                            sidecarLrcByKey[baseKey] = child
+                        } else {
+                            sidecarTxtByKey[baseKey] = child
+                        }
+                        continue
+                    }
                     val format = AudioFormat.fromFileName(name) ?: continue
                     val uriStr = child.uri.toString()
                     discoveredUris += uriStr
@@ -169,6 +186,10 @@ class LibraryScanner(
             }
         }
 
+        if (sidecarLrcByKey.isNotEmpty() || sidecarTxtByKey.isNotEmpty()) {
+            indexSidecarLyrics(sidecarLrcByKey, sidecarTxtByKey)
+        }
+
         ScanSummary(
             totalIndexed = discoveredUris.size,
             addedCount = added,
@@ -217,6 +238,51 @@ class LibraryScanner(
                 }
             }
         }.getOrDefault(0L)
+    }
+
+    private suspend fun indexSidecarLyrics(
+        sidecarLrcByKey: Map<Pair<String, String>, DocumentFile>,
+        sidecarTxtByKey: Map<Pair<String, String>, DocumentFile>
+    ) {
+        val currentSongs = dao.getAllSongsOnce().filter { !it.isDemo }
+        for (song in currentSongs) {
+            val key = song.relativeFolder.lowercase() to AudioFormat.stripExtension(song.fileName).lowercase()
+            val sidecar = sidecarLrcByKey[key] ?: sidecarTxtByKey[key] ?: continue
+            val existingLyrics = dao.getSongLyrics(song.id)
+            if (existingLyrics != null && (
+                    existingLyrics.source == LyricsSource.MANUAL.name ||
+                        existingLyrics.source == LyricsSource.ONLINE_LRCLIB.name
+                    )
+            ) {
+                continue
+            }
+            val rawBytes = runCatching {
+                context.contentResolver.openInputStream(sidecar.uri)?.use { it.readBytes() }
+            }.getOrNull() ?: continue
+            if (rawBytes.isEmpty()) continue
+            val rawText = MidiKarLyricsParser.decodeBytes(rawBytes, 0, rawBytes.size)
+            val isLrc = sidecar.name?.lowercase()?.endsWith(".lrc") == true
+            val source = if (isLrc) LyricsSource.SIDECAR_LRC else LyricsSource.SIDECAR_TXT
+            val doc = if (isLrc) {
+                LrcLyricsParser.parseAuto(rawText, source)
+            } else {
+                LrcLyricsParser.parseStaticText(rawText, source)
+            }
+            if (doc.hasLyrics) {
+                dao.upsertSongLyrics(
+                    SongLyricsEntity(
+                        songId = song.id,
+                        mode = doc.mode.name,
+                        source = doc.source.name,
+                        rawContent = rawText,
+                        normalizedJson = LyricsDocumentCodec.encode(doc),
+                        offsetMs = existingLyrics?.offsetMs?.takeIf { it != 0L } ?: doc.offsetMs,
+                        sourceFileUri = sidecar.uri.toString(),
+                        updatedAtMs = sidecar.lastModified().takeIf { it > 0L } ?: System.currentTimeMillis()
+                    )
+                )
+            }
+        }
     }
 
     private fun formatDemoTitle(fileName: String): String {

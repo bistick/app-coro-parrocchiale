@@ -99,7 +99,10 @@ import it.parrocchia.coro.audio.PlaybackState
 import it.parrocchia.coro.data.db.MassPlanWithPhases
 import it.parrocchia.coro.data.db.PhaseWithTracks
 import it.parrocchia.coro.data.db.PlannedTrackWithSong
+import it.parrocchia.coro.data.db.SongEntity
+import it.parrocchia.coro.data.db.SongLyricsEntity
 import it.parrocchia.coro.data.repository.CoroRepository
+import it.parrocchia.coro.domain.karaoke.OnlineLyricsCandidate
 import it.parrocchia.coro.domain.mixer.RodeAutomationConfig
 import it.parrocchia.coro.domain.mixer.RodeMixerPresetCodec
 import it.parrocchia.coro.domain.mixer.RodeVirtualFader
@@ -135,7 +138,13 @@ fun PlannerScreen(
     onOpenMixer: () -> Unit = {},
     isMixerConnected: Boolean = false,
     availableMixerFaders: List<RodeVirtualFader> = emptyList(),
-    automationConfig: RodeAutomationConfig = RodeAutomationConfig()
+    automationConfig: RodeAutomationConfig = RodeAutomationConfig(),
+    songLyricsMap: Map<Long, SongLyricsEntity> = emptyMap(),
+    onSearchOnlineLyrics: (suspend (SongEntity, String?) -> Result<List<OnlineLyricsCandidate>>)? = null,
+    onApplyOnlineLyrics: ((Long, OnlineLyricsCandidate) -> Unit)? = null,
+    onSaveManualLyrics: ((Long, String, Long) -> Unit)? = null,
+    onUpdateLyricsOffset: ((Long, Long) -> Unit)? = null,
+    onClearLyrics: ((Long) -> Unit)? = null
 ) {
     var showPhasesSheet by rememberSaveable { mutableStateOf(false) }
     var showPresetsSheet by rememberSaveable { mutableStateOf(false) }
@@ -434,7 +443,13 @@ fun PlannerScreen(
             },
             onDismiss = { editingTrackId = null },
             availableMixerFaders = availableMixerFaders,
-            automationConfig = automationConfig
+            automationConfig = automationConfig,
+            lyricsEntity = songLyricsMap[item.song.id],
+            onSearchOnlineLyrics = onSearchOnlineLyrics,
+            onApplyOnlineLyrics = onApplyOnlineLyrics,
+            onSaveManualLyrics = onSaveManualLyrics,
+            onUpdateLyricsOffset = onUpdateLyricsOffset,
+            onClearLyrics = onClearLyrics
         )
     }
 

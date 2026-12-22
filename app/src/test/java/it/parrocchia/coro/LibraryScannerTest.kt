@@ -239,4 +239,61 @@ class LibraryScannerTest {
         assertEquals(1, summary.removedCount)
         assertEquals("__REMOVED__", dao.getSongByUri(orphanUri)?.relativeFolder)
     }
+
+    @Test
+    fun scanFolderTree_indexesSidecarLrcAndTxtPreferringLrcAndPreservingManual() = runTest {
+        val resolver = mockk<ContentResolver>()
+        val mockCtx = mockk<Context>(relaxed = true)
+        every { mockCtx.contentResolver } returns resolver
+
+        val song1Uri = "content://tree/alleluia.mp3"
+        val lrc1Uri = "content://tree/alleluia.lrc"
+        val txt1Uri = "content://tree/alleluia.txt"
+        val song2Uri = "content://tree/santo.mp3"
+        val txt2Uri = "content://tree/santo.txt"
+
+        every { resolver.openInputStream(Uri.parse(lrc1Uri)) } answers {
+            ByteArrayInputStream("[00:02.00]Alleluia sincronizzato".toByteArray(Charsets.UTF_8))
+        }
+        every { resolver.openInputStream(Uri.parse(txt1Uri)) } answers {
+            ByteArrayInputStream("Alleluia solo testo".toByteArray(Charsets.UTF_8))
+        }
+        every { resolver.openInputStream(Uri.parse(txt2Uri)) } answers {
+            ByteArrayInputStream("Santo, santo, santo".toByteArray(Charsets.UTF_8))
+        }
+
+        val root = mockDocFile(
+            name = "Root",
+            uri = "content://tree/root",
+            isDir = true,
+            children = arrayOf(
+                mockDocFile("Alleluia.mp3", song1Uri, lastModified = 10L),
+                mockDocFile("Alleluia.lrc", lrc1Uri, lastModified = 20L),
+                mockDocFile("Alleluia.txt", txt1Uri, lastModified = 20L),
+                mockDocFile("Santo.mp3", song2Uri, lastModified = 10L),
+                mockDocFile("Santo.txt", txt2Uri, lastModified = 20L)
+            )
+        )
+
+        val scanner = LibraryScanner(
+            context = mockCtx,
+            dao = dao,
+            documentTreeResolver = { root }
+        )
+        scanner.scanFolderTree(Uri.parse("content://tree/root"), 3000)
+
+        val alleluia = dao.getSongByUri(song1Uri)!!
+        val santo = dao.getSongByUri(song2Uri)!!
+        assertEquals("SIDECAR_LRC", dao.getSongLyrics(alleluia.id)?.source)
+        assertEquals("LINE", dao.getSongLyrics(alleluia.id)?.mode)
+        assertEquals("SIDECAR_TXT", dao.getSongLyrics(santo.id)?.source)
+        assertEquals("STATIC", dao.getSongLyrics(santo.id)?.mode)
+
+        // Manual lyrics must NOT be overwritten on rescan
+        dao.upsertSongLyrics(
+            dao.getSongLyrics(alleluia.id)!!.copy(source = "MANUAL", rawContent = "Manuale")
+        )
+        scanner.scanFolderTree(Uri.parse("content://tree/root"), 3000)
+        assertEquals("MANUAL", dao.getSongLyrics(alleluia.id)?.source)
+    }
 }

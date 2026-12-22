@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="it">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#090B10" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Coro Live" />
+  <title>Coro · Testi Live</title>
+  <link rel="manifest" href="/manifest.json" />
+  <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body class="theme-dark">
+  <!-- Schermata onboarding / pairing -->
+  <section id="join-screen" class="join-screen hidden" aria-label="Accesso al coro">
+    <div class="join-card">
+      <div class="join-brand">
+        <img src="/icon.svg" alt="" class="join-logo" />
+        <div>
+          <h1>Coro · Testi Live</h1>
+          <p class="muted">Collega il tuo telefono alla regia</p>
+        </div>
+      </div>
+
+      <form id="join-form" autocomplete="off">
+        <label for="display-name-input">Il tuo nome</label>
+        <input id="display-name-input" type="text" maxlength="40" placeholder="Es. Maria" required />
+
+        <label for="section-input">Voce / Sezione (opzionale)</label>
+        <select id="section-input">
+          <option value="">Nessuna specificata</option>
+          <option value="Soprani">Soprani</option>
+          <option value="Contralti">Contralti</option>
+          <option value="Tenori">Tenori</option>
+          <option value="Bassi">Bassi</option>
+          <option value="Assemblea">Assemblea</option>
+        </select>
+
+        <label for="token-input">Codice sessione</label>
+        <input id="token-input" type="text" maxlength="16" placeholder="Dal QR code" required />
+
+        <p id="join-error" class="join-error hidden" role="alert"></p>
+
+        <button type="submit" class="btn-primary">Entra nella diretta</button>
+      </form>
+    </div>
+  </section>
+
+  <!-- Schermata principale testi / karaoke -->
+  <div id="app-shell" class="app-shell hidden">
+    <header class="top-bar">
+      <div class="track-meta">
+        <span id="conn-dot" class="conn-dot offline" title="Stato connessione"></span>
+        <div class="track-titles">
+          <div id="phase-label" class="phase-label">In attesa</div>
+          <div id="song-title" class="song-title">Coro · Testi Live</div>
+        </div>
+        <span id="mode-badge" class="mode-badge hidden"></span>
+      </div>
+
+      <div class="top-actions" role="toolbar" aria-label="Controlli schermo">
+        <button id="font-dec-btn" type="button" class="tool-btn" aria-label="Riduci testo">A−</button>
+        <button id="font-inc-btn" type="button" class="tool-btn" aria-label="Ingrandisci testo">A+</button>
+        <button id="theme-toggle-btn" type="button" class="tool-btn" aria-label="Cambia tema" title="Tema scuro / chiaro">☾</button>
+        <button id="profile-btn" type="button" class="tool-btn" aria-label="Cambia nome o codice" title="Impostazioni accesso">⚙</button>
+      </div>
+    </header>
+
+    <div class="progress-rail" aria-hidden="true">
+      <div id="progress-fill" class="progress-fill"></div>
+    </div>
+
+    <main id="lyrics-viewport" class="lyrics-viewport">
+      <div id="lyrics-container" class="lyrics-container"></div>
+    </main>
+
+    <footer id="next-bar" class="next-bar hidden">
+      <span class="next-tag">PROSSIMO</span>
+      <span id="next-text" class="next-text"></span>
+    </footer>
+  </div>
+
+  <!-- Overlay oscuramento / attesa -->
+  <div id="overlay-screen" class="overlay-screen hidden" aria-live="polite">
+    <div class="overlay-inner">
+      <div id="overlay-phase" class="overlay-phase"></div>
+      <div id="overlay-title" class="overlay-title">In attesa del prossimo canto</div>
+      <div id="overlay-next" class="overlay-next hidden"></div>
+      <div id="overlay-hint" class="overlay-hint"></div>
+    </div>
+  </div>
+
+  <!-- Banner riconnessione discreto -->
+  <div id="conn-banner" class="conn-banner hidden" role="status">Riconnessione alla regia…</div>
+
+  <script src="/app.js"></script>
+</body>
+</html>
