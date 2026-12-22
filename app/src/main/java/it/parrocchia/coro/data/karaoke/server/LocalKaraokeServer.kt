@@ -140,18 +140,20 @@ class LocalKaraokeServer(
         broadcastJson(KaraokeProtocolCodec.encodeSyncTick(message))
     }
 
-    override suspend fun disconnectClient(clientId: String, reason: String) {
-        val conn = sessions.remove(clientId) ?: return
-        publishActiveClients()
-        runCatching {
-            conn.sendText(
-                KaraokeProtocolCodec.encodeWelcome(
-                    ServerWelcomeMessage(accepted = false, reason = reason)
+    override suspend fun disconnectClient(clientId: String, reason: String) =
+        withContext(Dispatchers.IO) {
+            val conn = sessions.remove(clientId) ?: return@withContext
+            publishActiveClients()
+            runCatching {
+                conn.sendText(
+                    KaraokeProtocolCodec.encodeWelcome(
+                        ServerWelcomeMessage(accepted = false, reason = reason)
+                    )
                 )
-            )
-            conn.closeWithReason(1008, reason)
+                conn.closeWithReason(1008, reason)
+            }
+            Unit
         }
-    }
 
     private suspend fun handleIncomingSocket(socket: Socket) {
         var keepOpenForWs = false
@@ -333,8 +335,8 @@ class LocalKaraokeServer(
         }
     }
 
-    private fun broadcastJson(payload: String) {
-        if (sessions.isEmpty()) return
+    private suspend fun broadcastJson(payload: String) = withContext(Dispatchers.IO) {
+        if (sessions.isEmpty()) return@withContext
         val deadClients = mutableListOf<String>()
         for ((id, conn) in sessions) {
             val ok = runCatching { conn.sendText(payload) }.isSuccess

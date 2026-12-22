@@ -189,6 +189,8 @@ class LocalKaraokeServerTest {
             assertEquals(200, httpGet(boundPort, "/styles.css").first)
             assertEquals(200, httpGet(boundPort, "/manifest.json").first)
             assertEquals(200, httpGet(boundPort, "/icon.svg").first)
+            assertEquals(404, httpGet(boundPort, "/nonexistent").first)
+            server.disconnectClient("unknown-client", "Not connected")
 
             // Pre-populate state for replay upon connect
             server.broadcastSessionState(SessionStateMessage(phaseLabel = "Ingresso", nextTrackTitle = "Gloria"))
